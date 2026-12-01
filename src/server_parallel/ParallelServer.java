@@ -2,39 +2,48 @@ package server_parallel;
 
 import matrix.Matrix;
 
-import java.io.*;
+import java.io.IOException;
+import java.io.ObjectInputStream;
+import java.io.ObjectOutputStream;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.time.LocalTime;
+import java.time.format.DateTimeFormatter;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Серверная часть — модель ПАРАЛЛЕЛЬНОЙ обработки запросов.
+ * Серверная часть (Задание 3) — модель ПАРАЛЛЕЛЬНОЙ обработки запросов.
  * Каждый клиент обслуживается в отдельном потоке из пула потоков (Thread Pool).
  *
- * Java 7: try-with-resources.
- * Java 8: лямбда вместо Runnable при передаче задачи в executor.
+ * Нововведения Java:
+ * - Java 7: try-with-resources, multi-catch (IOException | ClassNotFoundException).
+ * - Java 8: лямбда-выражение в pool.submit(() -> handleClient(clientSocket)),
+ *           новый API даты и времени (java.time.LocalTime).
  */
 public class ParallelServer {
 
-    private static final int PORT = 12345;
-    // Пул из 10 рабочих потоков (можно изменить под нагрузку)
+    public static final int DEFAULT_PORT = 12345;
     private static final int THREAD_POOL_SIZE = 10;
+    private static final DateTimeFormatter TIME_FMT = DateTimeFormatter.ofPattern("HH:mm:ss.SSS");
 
     public static void main(String[] args) {
-        System.out.println("Параллельный сервер запущен на порту " + PORT
-                + " (пул потоков: " + THREAD_POOL_SIZE + ")");
+        int port = args.length > 0 ? Integer.parseInt(args[0]) : DEFAULT_PORT;
+        System.out.printf("[%s] Параллельный сервер запущен на порту %d (пул потоков: %d)%n",
+                LocalTime.now().format(TIME_FMT), port, THREAD_POOL_SIZE);
 
         ExecutorService pool = Executors.newFixedThreadPool(THREAD_POOL_SIZE);
 
         // Java 7: try-with-resources для ServerSocket
-        try (ServerSocket serverSocket = new ServerSocket(PORT)) {
-            while (true) {
+        try (ServerSocket serverSocket = new ServerSocket(port)) {
+            while (!Thread.currentThread().isInterrupted()) {
                 System.out.println("Ожидание подключения клиента...");
                 Socket clientSocket = serverSocket.accept();
-                System.out.println("Клиент подключился: " + clientSocket.getInetAddress());
+                System.out.printf("[%s] Клиент подключился: %s:%d%n",
+                        LocalTime.now().format(TIME_FMT),
+                        clientSocket.getInetAddress(), clientSocket.getPort());
 
-                // Java 8: лямбда вместо new Runnable() { ... }
+                // Java 8: лямбда вместо анонимного Runnable
                 pool.submit(() -> handleClient(clientSocket));
             }
         } catch (IOException e) {
@@ -47,33 +56,36 @@ public class ParallelServer {
     /**
      * Обрабатывает клиента в потоке из пула:
      * — читает объект Matrix
-     * — вычисляет сумму нечётных элементов
+     * — вычисляет сумму нечётных по значению элементов
      * — отправляет результат (double) обратно
      */
-    private static void handleClient(Socket clientSocket) {
+    public static void handleClient(Socket clientSocket) {
+        String threadName = Thread.currentThread().getName();
         String clientInfo = clientSocket.getInetAddress() + ":" + clientSocket.getPort();
-        System.out.println("[" + Thread.currentThread().getName() + "] Обработка клиента " + clientInfo);
+        System.out.printf("[%s] [%s] Обработка клиента %s%n",
+                LocalTime.now().format(TIME_FMT), threadName, clientInfo);
 
-        // Java 7: try-with-resources
-        try (clientSocket;
-             ObjectInputStream  ois = new ObjectInputStream(clientSocket.getInputStream());
-             ObjectOutputStream oos = new ObjectOutputStream(clientSocket.getOutputStream())) {
+        // Java 7: try-with-resources + multi-catch
+        try (Socket socket = clientSocket;
+             ObjectOutputStream oos = new ObjectOutputStream(socket.getOutputStream())) {
 
-            Matrix matrix = (Matrix) ois.readObject();
-            System.out.printf("[%s] Матрица %dx%d получена.%n",
-                    Thread.currentThread().getName(), matrix.getRows(), matrix.getCols());
-            System.out.println(matrix);
-
-            double result = Matrix.sumOfOddElements(matrix);
-            System.out.printf("[%s] Сумма нечётных элементов: %.4f%n%n",
-                    Thread.currentThread().getName(), result);
-
-            oos.writeDouble(result);
             oos.flush();
+            try (ObjectInputStream ois = new ObjectInputStream(socket.getInputStream())) {
+                Matrix matrix = (Matrix) ois.readObject();
+                System.out.printf("[%s] [%s] Матрица %dx%d получена:%n%s",
+                        LocalTime.now().format(TIME_FMT), threadName,
+                        matrix.getRows(), matrix.getCols(), matrix);
 
+                double result = Matrix.sumOfOddElements(matrix);
+                System.out.printf("[%s] [%s] Сумма нечётных элементов: %.4f%n%n",
+                        LocalTime.now().format(TIME_FMT), threadName, result);
+
+                oos.writeDouble(result);
+                oos.flush();
+            }
         } catch (IOException | ClassNotFoundException e) {
-            System.err.printf("[%s] Ошибка при обработке клиента %s: %s%n",
-                    Thread.currentThread().getName(), clientInfo, e.getMessage());
+            System.err.printf("[%s] [%s] Ошибка при обработке клиента %s: %s%n",
+                    LocalTime.now().format(TIME_FMT), threadName, clientInfo, e.getMessage());
         }
     }
 }

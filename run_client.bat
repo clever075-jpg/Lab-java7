@@ -1,5 +1,6 @@
 @echo off
 chcp 65001 >nul
-echo === Клиент ===
-java -cp out\classes client.MatrixClient
+cd /d "%~dp0"
+echo === Клиент (Swing GUI) ===
+java -Dfile.encoding=UTF-8 -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 -cp out\client client.MatrixClient
 pause

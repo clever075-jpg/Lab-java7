@@ -2,31 +2,42 @@ package server_sequential;
 
 import matrix.Matrix;
 
-import java.io.*;
+import java.io.IOException;
+import java.io.ObjectInputStream;
+import java.io.ObjectOutputStream;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.time.LocalTime;
+import java.time.format.DateTimeFormatter;
 
 /**
- * Серверная часть — модель ПОСЛЕДОВАТЕЛЬНОЙ обработки запросов.
- * Сервер принимает соединения по одному: пока обрабатывается один клиент,
- * остальные ждут в очереди.
+ * Серверная часть (Задание 2) — модель ПОСЛЕДОВАТЕЛЬНОЙ обработки запросов.
+ * Сервер принимает соединения по одному в главном потоке: пока обрабатывается
+ * один клиент, остальные ждут в очереди.
  *
- * Java 7: try-with-resources.
+ * Нововведения Java:
+ * - Java 7: try-with-resources, multi-catch (IOException | ClassNotFoundException).
+ * - Java 8: новый API даты и времени (java.time.LocalTime).
  */
 public class SequentialServer {
 
-    private static final int PORT = 12345;
+    public static final int DEFAULT_PORT = 12345;
+    private static final DateTimeFormatter TIME_FMT = DateTimeFormatter.ofPattern("HH:mm:ss.SSS");
 
     public static void main(String[] args) {
-        System.out.println("Последовательный сервер запущен на порту " + PORT);
+        int port = args.length > 0 ? Integer.parseInt(args[0]) : DEFAULT_PORT;
+        System.out.printf("[%s] Последовательный сервер запущен на порту %d%n",
+                LocalTime.now().format(TIME_FMT), port);
 
         // Java 7: try-with-resources для ServerSocket
-        try (ServerSocket serverSocket = new ServerSocket(PORT)) {
-            while (true) {
+        try (ServerSocket serverSocket = new ServerSocket(port)) {
+            while (!Thread.currentThread().isInterrupted()) {
                 System.out.println("Ожидание подключения клиента...");
-                // accept() блокирует поток до прихода клиента
+                // accept() блокирует поток до подключения очередного клиента
                 Socket clientSocket = serverSocket.accept();
-                System.out.println("Клиент подключился: " + clientSocket.getInetAddress());
+                System.out.printf("[%s] Клиент подключился: %s:%d%n",
+                        LocalTime.now().format(TIME_FMT),
+                        clientSocket.getInetAddress(), clientSocket.getPort());
                 handleClient(clientSocket);
             }
         } catch (IOException e) {
@@ -35,27 +46,30 @@ public class SequentialServer {
     }
 
     /**
-     * Обрабатывает одного клиента:
-     * — читает объект Matrix
-     * — вычисляет сумму нечётных элементов
+     * Обрабатывает одного клиента последовательно:
+     * — читает сериализованный объект Matrix
+     * — вычисляет сумму нечётных по значению элементов
      * — отправляет результат (double) обратно
      */
-    private static void handleClient(Socket clientSocket) {
-        // Java 7: try-with-resources
-        try (clientSocket;
-             ObjectInputStream  ois = new ObjectInputStream(clientSocket.getInputStream());
-             ObjectOutputStream oos = new ObjectOutputStream(clientSocket.getOutputStream())) {
+    public static void handleClient(Socket clientSocket) {
+        // Java 7: try-with-resources + multi-catch
+        try (Socket socket = clientSocket;
+             ObjectOutputStream oos = new ObjectOutputStream(socket.getOutputStream())) {
 
-            Matrix matrix = (Matrix) ois.readObject();
-            System.out.println("Получена матрица " + matrix.getRows() + "x" + matrix.getCols() + ":");
-            System.out.println(matrix);
-
-            double result = Matrix.sumOfOddElements(matrix);
-            System.out.printf("Сумма нечётных элементов: %.4f%n%n", result);
-
-            oos.writeDouble(result);
             oos.flush();
+            try (ObjectInputStream ois = new ObjectInputStream(socket.getInputStream())) {
+                Matrix matrix = (Matrix) ois.readObject();
+                System.out.printf("[%s] Получена матрица %dx%d:%n%s",
+                        LocalTime.now().format(TIME_FMT),
+                        matrix.getRows(), matrix.getCols(), matrix);
 
+                double result = Matrix.sumOfOddElements(matrix);
+                System.out.printf("[%s] Сумма нечётных элементов: %.4f%n%n",
+                        LocalTime.now().format(TIME_FMT), result);
+
+                oos.writeDouble(result);
+                oos.flush();
+            }
         } catch (IOException | ClassNotFoundException e) {
             System.err.println("Ошибка при обработке клиента: " + e.getMessage());
         }

@@ -14,10 +14,12 @@ import java.net.Socket;
  * Java 7: try-with-resources при работе с сокетом и потоками.
  * Java 8: лямбда-выражение в обработчике кнопки (ActionListener).
  */
-public class MatrixClient extends JFrame {
+public final class MatrixClient extends JFrame {
 
+    private static final long serialVersionUID = 1L;
     private static final String SERVER_HOST = "localhost";
     private static final int SERVER_PORT = 12345;
+    private static final int MAX_MATRIX_SIZE = 500;
 
     // --- GUI компоненты ---
     private final JTextField rowsField = new JTextField("3", 5);
@@ -58,12 +60,16 @@ public class MatrixClient extends JFrame {
         statusPanel.add(new JLabel("Статус: "));
         statusPanel.add(statusLabel);
 
+        // Нижняя панель: ответ сервера + статус
+        JPanel bottomPanel = new JPanel(new BorderLayout());
+        bottomPanel.add(resultPanel, BorderLayout.NORTH);
+        bottomPanel.add(statusPanel, BorderLayout.SOUTH);
+
         add(inputPanel, BorderLayout.NORTH);
         add(scroll, BorderLayout.CENTER);
-        add(resultPanel, BorderLayout.EAST);
-        add(statusPanel, BorderLayout.SOUTH);
+        add(bottomPanel, BorderLayout.SOUTH);
 
-        // Java 8: лямбда вместо анонимного ActionListener
+        // Java 8: лямбда-выражение вместо анонимного класса ActionListener
         sendButton.addActionListener(e -> onSendButtonClicked());
 
         pack();
@@ -113,42 +119,71 @@ public class MatrixClient extends JFrame {
     }
 
     /**
-     * Устанавливает соединение с сервером, сериализует матрицу,
+     * Устанавливает соединение с сервером по умолчанию, сериализует матрицу,
      * получает результат (double).
-     * Java 7: try-with-resources
      */
     private double sendToServer(Matrix matrix) throws IOException {
-        try (Socket socket = new Socket(SERVER_HOST, SERVER_PORT);
-             ObjectOutputStream oos = new ObjectOutputStream(socket.getOutputStream());
-             ObjectInputStream  ois = new ObjectInputStream(socket.getInputStream())) {
+        return sendToServer(matrix, SERVER_HOST, SERVER_PORT);
+    }
 
-            oos.writeObject(matrix);
+    /**
+     * Устанавливает соединение с сервером, сериализует объект Matrix,
+     * передаёт его серверу и получает сумму нечётных элементов.
+     * Java 7: try-with-resources (автоматическое закрытие сокета и потоков).
+     */
+    public static double sendToServer(Matrix matrix, String host, int port) throws IOException {
+        try (Socket socket = new Socket(host, port);
+             ObjectOutputStream oos = new ObjectOutputStream(socket.getOutputStream())) {
+
             oos.flush();
-            return ois.readDouble();
+            try (ObjectInputStream ois = new ObjectInputStream(socket.getInputStream())) {
+                oos.writeObject(matrix);
+                oos.flush();
+                return ois.readDouble();
+            }
         }
     }
 
     /**
-     * Парсит строку как положительное целое число.
-     * Выбрасывает IllegalArgumentException с понятным сообщением.
+     * Проверяет ввод размера матрицы:
+     * запрещает пустые строки, буквы/символы (в т.ч. 3d, NaN, Infinity),
+     * нецелые числа (3.5, 3,5, 3.0), отрицательные числа и ноль.
      */
-    private static int parsePositiveInt(String text, String fieldName) {
-        if (text.isEmpty()) {
+    public static int parsePositiveInt(String text, String fieldName) {
+        if (text == null || text.trim().isEmpty()) {
             throw new IllegalArgumentException(fieldName + ": поле не должно быть пустым.");
         }
-        double dVal;
+        String trimmed = text.trim();
+
+        if (trimmed.matches("^[+-]?(\\d+[.,]\\d*|\\d*[.,]\\d+)$")) {
+            throw new IllegalArgumentException(
+                    fieldName + ": введите целое число (нецелые числа запрещены).");
+        }
+
+        if (!trimmed.matches("^[+-]?\\d+$")) {
+            throw new IllegalArgumentException(
+                    fieldName + ": введите целое число (буквы и посторонние символы запрещены).");
+        }
+
+        int val;
         try {
-            dVal = Double.parseDouble(text);
+            val = Integer.parseInt(trimmed);
         } catch (NumberFormatException e) {
             throw new IllegalArgumentException(
-                    fieldName + ": введите целое число (вы ввели буквы или недопустимые символы).");
+                    fieldName + ": введённое число слишком велико.");
         }
-        if (dVal != Math.floor(dVal)) {
-            throw new IllegalArgumentException(fieldName + ": введите целое число (не дробное).");
+
+        if (val < 0) {
+            throw new IllegalArgumentException(
+                    fieldName + ": число не должно быть отрицательным.");
         }
-        int val = (int) dVal;
-        if (val <= 0) {
-            throw new IllegalArgumentException(fieldName + ": число должно быть положительным (> 0).");
+        if (val == 0) {
+            throw new IllegalArgumentException(
+                    fieldName + ": размер матрицы должен быть больше 0.");
+        }
+        if (val > MAX_MATRIX_SIZE) {
+            throw new IllegalArgumentException(
+                    fieldName + ": размер не должен превышать " + MAX_MATRIX_SIZE + ".");
         }
         return val;
     }

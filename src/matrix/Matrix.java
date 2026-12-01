@@ -2,14 +2,17 @@ package matrix;
 
 import java.io.Serializable;
 import java.util.Arrays;
+import java.util.Objects;
 import java.util.Random;
-import java.util.stream.DoubleStream;
 
 /**
  * Класс Матрица — инкапсулирует вещественный двумерный массив.
  * Подготовлен к сериализации (implements Serializable).
- * Использует Java 7: try-with-resources (в клиенте),
- *             Java 8: Stream API (stream().filter().sum()).
+ *
+ * Нововведения Java:
+ * - Java 7: Objects.requireNonNull(...)
+ * - Java 8: Stream API (Arrays.stream, flatMapToDouble, filter, sum),
+ *           ссылка на метод (Arrays::stream), лямбда-выражение, Double.isFinite.
  */
 public class Matrix implements Serializable {
 
@@ -66,16 +69,14 @@ public class Matrix implements Serializable {
 
     /**
      * Статический метод: возвращает сумму нечётных (по значению) элементов матрицы.
-     * «Нечётный по значению» — элемент, целая часть которого нечётна и не равна нулю.
-     * Используется Java 8 Stream API.
+     * «Нечётный по значению» — элемент с конечным значением, целая часть которого нечётна.
+     * Используется Java 8 Stream API, ссылка на метод Arrays::stream и Double.isFinite.
      */
     public static double sumOfOddElements(Matrix m) {
+        Objects.requireNonNull(m, "Матрица не должна быть null.");
         return Arrays.stream(m.data)             // Stream<double[]>
-                .flatMapToDouble(Arrays::stream) // DoubleStream
-                .filter(v -> {
-                    long intPart = (long) Math.abs(v);
-                    return intPart % 2 != 0 && intPart != 0;
-                })
+                .flatMapToDouble(Arrays::stream) // DoubleStream (method reference, Java 8)
+                .filter(v -> Double.isFinite(v) && ((long) v) % 2 != 0)
                 .sum();
     }
 
